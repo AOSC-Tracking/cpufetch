@@ -16,6 +16,8 @@
   #include "../arm/uarch.h"
 #elif ARCH_RISCV
   #include "../riscv/uarch.h"
+#elif ARCH_LOONGARCH
+  #include "../loongarch/uarch.h"
 #endif
 
 #define STRING_YES        "Yes"
@@ -40,13 +42,15 @@ int64_t get_freq_pp(struct frequency* freq) {
 }
 #endif
 
-#if defined(ARCH_X86) || defined(ARCH_PPC)
+#if defined(ARCH_X86) || defined(ARCH_PPC) || defined(ARCH_LOONGARCH)
 char* get_str_cpu_name(struct cpuInfo* cpu, bool fcpuname) {
   #ifdef ARCH_X86
   if(!fcpuname) {
     return get_str_cpu_name_abbreviated(cpu);
   }
   #elif ARCH_PPC
+  UNUSED(fcpuname);
+  #elif ARCH_LOONGARCH
   UNUSED(fcpuname);
   #endif
   return cpu->cpu_name;

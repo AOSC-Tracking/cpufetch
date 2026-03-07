@@ -26,6 +26,9 @@
   #include "../riscv/riscv.h"
   #include "../riscv/uarch.h"
   #include "../riscv/soc.h"
+#elif ARCH_LOONGARCH
+  #include "../loongarch/loongarch.h"
+  #include "../loongarch/uarch.h"
 #endif
 
 #ifdef _WIN32
@@ -52,14 +55,14 @@ typedef struct {
 } AttributeField;
 
 enum {
-#if defined(ARCH_X86)
+#if defined(ARCH_X86) || defined(ARCH_LOONGARCH)
   ATTRIBUTE_NAME,
 #elif defined(ARCH_PPC)
   ATTRIBUTE_PART_NUMBER,
 #elif defined(ARCH_ARM) || defined(ARCH_RISCV)
   ATTRIBUTE_SOC,
 #endif
-#if defined(ARCH_X86) || defined(ARCH_ARM)
+#if defined(ARCH_X86) || defined(ARCH_ARM) || defined(ARCH_LOONGARCH)
   ATTRIBUTE_CPU_NUM,
 #endif
   ATTRIBUTE_HYPERVISOR,
@@ -75,7 +78,7 @@ enum {
   ATTRIBUTE_FMA,
 #elif ARCH_PPC
   ATTRIBUTE_ALTIVEC,
-#elif ARCH_ARM
+#elif defined(ARCH_ARM) || defined(ARCH_LOONGARCH)
   ATTRIBUTE_FEATURES,
 #elif ARCH_RISCV
   ATTRIBUTE_EXTENSIONS,
@@ -88,14 +91,14 @@ enum {
 };
 
 static const AttributeField ATTRIBUTE_INFO[] = {
-#if defined(ARCH_X86)
+#if defined(ARCH_X86) || defined(ARCH_LOONGARCH)
   { ATTRIBUTE_NAME,        "Name:",              "Name:"          },
 #elif defined(ARCH_PPC)
   { ATTRIBUTE_PART_NUMBER, "Part Number:",       "P/N:"           },
 #elif defined(ARCH_ARM) || defined(ARCH_RISCV)
   { ATTRIBUTE_SOC,         "SoC:",               "SoC:"           },
 #endif
-#if defined(ARCH_X86) || defined(ARCH_ARM)
+#if defined(ARCH_X86) || defined(ARCH_ARM) || defined(ARCH_LOONGARCH)
   { ATTRIBUTE_CPU_NUM,     "",                   ""               },     
 #endif
   { ATTRIBUTE_HYPERVISOR,  "Hypervisor:",        "Hypervisor:"    },
@@ -111,7 +114,7 @@ static const AttributeField ATTRIBUTE_INFO[] = {
   { ATTRIBUTE_FMA,         "FMA:",               "FMA:"           },
 #elif ARCH_PPC
   { ATTRIBUTE_ALTIVEC,     "Altivec: ",          "Altivec: "      },
-#elif ARCH_ARM
+#elif defined(ARCH_ARM) || defined(ARCH_LOONGARCH)
   { ATTRIBUTE_FEATURES,    "Features: ",         "Features: "     },
 #elif ARCH_RISCV
   { ATTRIBUTE_EXTENSIONS,  "Extensions: ",       "Extensions: "   },
@@ -388,6 +391,8 @@ void choose_ascii_art(struct ascii* art, struct color** cs, struct terminal* ter
     art->art = &logo_spacemit;
   else
     art->art = &logo_riscv;
+#elif ARCH_LOONGARCH
+  art->art = choose_ascii_art_aux(&logo_loongson_l, &logo_loongson, term, lf);
 #endif
 
   // 2. Choose colors
@@ -1079,6 +1084,164 @@ bool print_cpufetch_riscv(struct cpuInfo* cpu, STYLE s, struct color** cs, struc
 }
 #endif
 
+#ifdef ARCH_LOONGARCH
+void print_ascii_loongarch(struct ascii *art, uint32_t la, int32_t termw,
+                           bool use_short) {
+  struct ascii_logo *logo = art->art;
+  int attr_to_print = 0;
+  int attr_type;
+  char *attr_value;
+  int32_t beg_space;
+  int32_t limit_up;
+  int32_t limit_down;
+  uint32_t logo_pos = 0;
+  int32_t space_right;
+  int32_t space_up = ((int)logo->height - (int)(art->n_attributes_set)) / 2;
+  int32_t space_down =
+      (int)logo->height - (int)(art->n_attributes_set) - (int)space_up;
+
+  struct line_buffer *lbuf = emalloc(sizeof(struct line_buffer));
+  lbuf->buf = emalloc(sizeof(char) * LINE_BUFFER_SIZE);
+  lbuf->pos = 0;
+  lbuf->chars = 0;
+
+  if (art->n_attributes_set > logo->height) {
+    limit_up = 0;
+    limit_down = art->n_attributes_set;
+  } else {
+    limit_up = space_up;
+    limit_down = logo->height - space_down;
+  }
+
+  bool add_space = false;
+  int32_t iters = max(logo->height, art->n_attributes_set);
+
+  printf("\n");
+  for (int32_t n = 0; n < iters; n++) {
+    // 1. Print logo
+    if (n >= (int)art->additional_spaces &&
+        n < (int)logo->height + (int)art->additional_spaces) {
+      for (uint32_t i = 0; i < logo->width; i++) {
+        if (logo->art[logo_pos] == '$') {
+          if (logo->replace_blocks)
+            logo_pos += 3;
+          else
+            parse_print_color(art, lbuf, &logo_pos);
+        }
+        if (logo->replace_blocks && logo->art[logo_pos] != ' ') {
+          if (logo->art[logo_pos] == '#')
+            printOut(lbuf, 1, "%s%c%s", logo->color_ascii[0], ' ', art->reset);
+          else if (logo->art[logo_pos] == '@')
+            printOut(lbuf, 1, "%s%c%s", logo->color_ascii[1], ' ', art->reset);
+          else if (logo->art[logo_pos] == '%')
+            printOut(lbuf, 1, "%s%c%s", logo->color_ascii[2], ' ', art->reset);
+          else
+            printOut(lbuf, 1, "%c", logo->art[logo_pos]);
+        } else
+          printOut(lbuf, 1, "%c", logo->art[logo_pos]);
+
+        logo_pos++;
+      }
+      printOut(lbuf, 0, "%s", art->reset);
+    } else {
+      // If logo should not be printed, fill with spaces
+      printOut(lbuf, logo->width, "%*c", logo->width, ' ');
+    }
+
+    // 2. Print text
+    if (n >= limit_up && n < limit_down) {
+      attr_type = art->attributes[attr_to_print]->type;
+      attr_value = art->attributes[attr_to_print]->value;
+      attr_to_print++;
+
+      if (attr_type == ATTRIBUTE_PEAK) {
+        add_space = false;
+      }
+      if (attr_type == ATTRIBUTE_CPU_NUM) {
+        printOut(lbuf, strlen(attr_value), "%s%s%s", logo->color_text[0],
+                 attr_value, art->reset);
+        add_space = true;
+      } else {
+        beg_space = 0;
+        const char *attr_str = use_short ? ATTRIBUTE_INFO[attr_type].shortname
+                                         : ATTRIBUTE_INFO[attr_type].name;
+        space_right = 2 + 1 + (la - strlen(attr_str));
+        if (add_space) {
+          beg_space = 2;
+          space_right -= 2;
+        }
+
+        printOut(lbuf,
+                 beg_space + strlen(attr_str) + space_right +
+                     strlen(attr_value),
+                 "%*s%s%s%s%*s%s%s%s", beg_space, "", logo->color_text[0],
+                 attr_str, art->reset, space_right, "", logo->color_text[1],
+                 attr_value, art->reset);
+      }
+    }
+    printOutLine(lbuf, art, termw);
+    printf("\n");
+  }
+  printf("\n");
+
+  free(lbuf->buf);
+  free(lbuf);
+}
+
+bool print_cpufetch_loongarch(struct cpuInfo *cpu, STYLE s, struct color **cs,
+                              struct terminal *term, bool fcpuname) {
+  struct ascii *art = set_ascii(get_cpu_vendor(cpu), s);
+  if (art == NULL)
+    return false;
+
+  // Step 1. Retrieve attributes
+  char *cpu_name = get_str_cpu_name(cpu, fcpuname);
+  char *uarch = get_str_uarch(cpu);
+  char *max_frequency = get_str_freq(cpu->freq);
+  char *n_cores = get_str_topology(cpu, cpu->topo, false);
+  char *pp = get_str_peak_performance(cpu->peak_performance);
+  char *features = get_str_features(cpu);
+  char *l1i = get_str_l1i(cpu->cach);
+  char *l1d = get_str_l1d(cpu->cach);
+  char *l2 = get_str_l2(cpu->cach);
+  char *l3 = get_str_l3(cpu->cach);
+
+  // Step 2. Set attributes
+  setAttribute(art, ATTRIBUTE_NAME, cpu_name);
+  if (cpu->hv->present) {
+    setAttribute(art, ATTRIBUTE_HYPERVISOR, cpu->hv->hv_name);
+  }
+  setAttribute(art, ATTRIBUTE_UARCH, uarch);
+  setAttribute(art, ATTRIBUTE_NCORES, n_cores);
+  setAttribute(art, ATTRIBUTE_FREQUENCY, max_frequency);
+  if (features != NULL) {
+    setAttribute(art, ATTRIBUTE_FEATURES, features);
+  }
+  setAttribute(art, ATTRIBUTE_L1i, l1i);
+  setAttribute(art, ATTRIBUTE_L1d, l1d);
+  setAttribute(art, ATTRIBUTE_L2, l2);
+  setAttribute(art, ATTRIBUTE_L3, l3);
+  setAttribute(art, ATTRIBUTE_PEAK, pp);
+
+  // Step 3. Print output
+  bool use_short = false;
+  uint32_t longest_attribute = longest_attribute_length(art, use_short);
+  uint32_t longest_field = longest_field_length(art, longest_attribute);
+  choose_ascii_art(art, cs, term, longest_field);
+
+  if (!ascii_fits_screen(term->w, *art->art, longest_field)) {
+    // Despite of choosing the smallest logo, the output does not fit
+    // Choose the shorter field names and recalculate the longest attr
+    use_short = true;
+    longest_attribute = longest_attribute_length(art, use_short);
+  }
+
+  print_ascii_loongarch(art, longest_attribute, term->w, use_short);
+
+  return true;
+}
+#endif
+
 struct terminal* get_terminal_size(void) {
   struct terminal* term = emalloc(sizeof(struct terminal));
 
@@ -1118,5 +1281,7 @@ bool print_cpufetch(struct cpuInfo* cpu, STYLE s, struct color** cs, bool show_f
   return print_cpufetch_arm(cpu, s, cs, term);
 #elif ARCH_RISCV
   return print_cpufetch_riscv(cpu, s, cs, term);
+#elif ARCH_LOONGARCH
+  return print_cpufetch_loongarch(cpu, s, cs, term, show_full_cpu_name);
 #endif
 }

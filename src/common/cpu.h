@@ -26,6 +26,8 @@ enum {
   CPU_VENDOR_SIFIVE,
   CPU_VENDOR_THEAD,
   CPU_VENDOR_SPACEMIT,
+// ARCH_LOONGARCH
+  CPU_VENDOR_LOONGSON,
 // OTHERS
   CPU_VENDOR_UNKNOWN,
   CPU_VENDOR_INVALID
@@ -94,7 +96,7 @@ struct cache {
 struct topology {
   int32_t total_cores;  
   struct cache* cach;
-#if defined(ARCH_X86) || defined(ARCH_PPC)
+#if defined(ARCH_X86) || defined(ARCH_PPC) || defined(ARCH_LOONGARCH)
   int32_t physical_cores;
   int32_t logical_cores;
   uint32_t sockets;
@@ -126,14 +128,30 @@ struct features {
 #elif ARCH_PPC
   bool altivec;
 #elif ARCH_ARM
-  bool NEON;  
+  bool NEON;
   bool SHA1;
   bool SHA2;
   bool CRC32;
   bool SVE;
   bool SVE2;
   uint64_t cntb;
-#endif  
+#elif ARCH_LOONGARCH
+  bool CPUCFG;
+  bool LAM;
+  bool UAL;
+  bool FPU;
+  bool LSX;
+  bool LASX;
+  bool CRC32;
+  bool COMPLEX;
+  bool CRYPTO;
+  bool LVZ;
+  bool LBT_X86;
+  bool LBT_ARM;
+  bool LBT_MIPS;
+  bool PTW;
+  bool LSPW;
+#endif
 };
 
 struct extensions {
@@ -158,7 +176,7 @@ struct cpuInfo {
   struct features* feat;
 #endif
 
-#if defined(ARCH_X86) || defined(ARCH_PPC)
+#if defined(ARCH_X86) || defined(ARCH_PPC) || defined(ARCH_LOONGARCH)
   // CPU name from model
   char* cpu_name;
 #endif
@@ -200,7 +218,7 @@ struct cpuInfo {
 #endif
 };
 
-#if defined(ARCH_X86) || defined(ARCH_PPC)
+#if defined(ARCH_X86) || defined(ARCH_PPC) || defined(ARCH_LOONGARCH)
 char* get_str_cpu_name(struct cpuInfo* cpu, bool fcpuname);
 char* get_str_sockets(struct topology* topo);
 uint32_t get_nsockets(struct topology* topo);
